@@ -1,4 +1,4 @@
-"""Data and scoring logic for the scouting dashboard (kept separate from the Streamlit code)."""
+"""Data and scoring logic for the scouting dashboard."""
 import sqlite3
 import numpy as np
 import pandas as pd
@@ -37,22 +37,50 @@ def query_players(con, season, leagues, position, sub_positions, min_minutes, ag
           AND league IN ({league_marks})
           AND sub_position IN ({sub_marks})
     """
-    params = [season, position, min_minutes, age_min, age_max, *leagues, *sub_positions]
+    params = [int(season), position, int(min_minutes), float(age_min), float(age_max), *leagues, *sub_positions]
     df = pd.read_sql_query(sql, con, params=params)
     df["contract_expiration_date"] = pd.to_datetime(df["contract_expiration_date"])
     return df
 
 
-def add_scores(df, weights):
-    """Percentile-rank each metric within sub-position, then combine with the chosen weights (0-100)."""
+def build_reference(players):
+    """Reference distributions: all qualified (900+ minutes) outfield players of the same season and sub-position,
+    across every league. Scores are measured against these, so they do not depend on the current filters and are
+    never based on a tiny group (a filter that leaves two left midfielders would otherwise rank both near the top)."""
+    ref = players[players["qualified"] & (players["position"] != "Goalkeeper")]
+    out = {}
+    for (season, sub), g in ref.groupby(["season", "sub_position"]):
+        out[(season, sub)] = {
+            "goals_p90": np.sort(g["goals_p90"].to_numpy()),
+            "assists_p90": np.sort(g["assists_p90"].to_numpy()),
+            "availability": np.sort(g["availability"].to_numpy()),
+            "cards_p90": np.sort(g["cards_p90"].to_numpy()),
+        }
+    return out
+
+
+def _percentile(sorted_values, x):
+    """Mid-rank percentile of x within a sorted array (0 to 1)."""
+    n = len(sorted_values)
+    return (np.searchsorted(sorted_values, x, side="left") + np.searchsorted(sorted_values, x, side="right")) / (2 * n)
+
+
+def add_scores(df, weights, reference):
+    """Percentile of each metric against the reference group, combined with the chosen weights (0-100)."""
     df = df.copy()
     if df.empty:
         return df.assign(score=pd.Series(dtype=float))
-    grouped = df.groupby("sub_position")
-    df["pct_goals_p90"] = grouped["goals_p90"].rank(pct=True)
-    df["pct_assists_p90"] = grouped["assists_p90"].rank(pct=True)
-    df["pct_availability"] = grouped["availability"].rank(pct=True)
-    df["pct_discipline"] = 1 - grouped["cards_p90"].rank(pct=True)   # fewer cards = better
+    for col in ["pct_goals_p90", "pct_assists_p90", "pct_availability", "pct_discipline"]:
+        df[col] = 0.5
+    for (season, sub), idx in df.groupby(["season", "sub_position"]).groups.items():
+        ref = reference.get((season, sub))
+        if ref is None:
+            continue
+        rows = df.loc[idx]
+        df.loc[idx, "pct_goals_p90"] = _percentile(ref["goals_p90"], rows["goals_p90"].to_numpy())
+        df.loc[idx, "pct_assists_p90"] = _percentile(ref["assists_p90"], rows["assists_p90"].to_numpy())
+        df.loc[idx, "pct_availability"] = _percentile(ref["availability"], rows["availability"].to_numpy())
+        df.loc[idx, "pct_discipline"] = 1 - _percentile(ref["cards_p90"], rows["cards_p90"].to_numpy())   # fewer cards = better
     total = sum(weights.values())
     if total == 0:
         df["score"] = 0.0
