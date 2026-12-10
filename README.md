@@ -3,7 +3,7 @@
 **Live app:** https://football-scouting-dashboard-mnubd2j8yca9e3m2xkohf8.streamlit.app/
 *(free hosting: if the app has been idle it may ask you to wake it, which takes about 30 seconds)*
 
-![Dashboard screenshot](dashboard.png)
+![Dashboard screenshot](Dashboard.png)
 
 A scouting tool built around one question: *if a club wants to sign a midfielder, which players offer the best value based on what they actually did on the pitch?* It ranks players, compares them side by side, and flags players whose market value is below what a model expects for their output, age and club level. A budget slider limits results to players a club could afford.
 
