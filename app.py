@@ -3,7 +3,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-from scouting import DEFAULT_WEIGHTS, add_scores, load_data, make_db, query_players, undervalued
+from scouting import DEFAULT_WEIGHTS, add_scores, build_reference, load_data, make_db, query_players, undervalued
 
 st.set_page_config(page_title="Football Scouting Dashboard", layout="wide")
 
@@ -21,12 +21,19 @@ def get_db():
     return make_db(players_df)
 
 
+@st.cache_data
+def get_reference():
+    players_df, _ = get_data()
+    return build_reference(players_df)
+
+
 players, history = get_data()
 con = get_db()
+reference = get_reference()
 
 # ---------------------------------------------------------------- sidebar
 st.sidebar.header("Filters")
-seasons = sorted(players["season"].unique().tolist(), reverse=True)
+seasons = sorted(players["season"].unique(), reverse=True)
 season_labels = players.drop_duplicates("season").set_index("season")["season_label"].to_dict()
 season = st.sidebar.selectbox("Season", seasons, format_func=lambda s: season_labels[s])
 
@@ -41,7 +48,7 @@ min_minutes = st.sidebar.slider("Minimum minutes played", 0, 3400, 900, step=100
 age_min, age_max = st.sidebar.slider("Age", 16, 42, (17, 35))
 
 st.sidebar.header("Score weights")
-st.sidebar.caption("Each metric is ranked against players in the same sub-position, then combined with these weights.")
+st.sidebar.caption("Each metric is ranked against all players with 900+ minutes in the same season and sub-position, then combined with these weights.")
 weights = {
     "goals_p90": st.sidebar.slider("Goals per 90", 0, 100, DEFAULT_WEIGHTS["goals_p90"]),
     "assists_p90": st.sidebar.slider("Assists per 90", 0, 100, DEFAULT_WEIGHTS["assists_p90"]),
@@ -57,7 +64,7 @@ pool = query_players(con, season, leagues, position, sub_positions, min_minutes,
 if pool.empty:
     st.warning("No players match these filters. Try lowering the minimum minutes or widening the age range.")
     st.stop()
-scored = add_scores(pool, weights)
+scored = add_scores(pool, weights, reference)
 
 if season == players["season"].max():
     contract = st.sidebar.selectbox("Contract expires by", ["Any", 2027, 2028])
@@ -173,8 +180,8 @@ with tab_compare:
 
 with st.expander("How the scores and values work"):
     st.markdown(
-        "- **Score**: goals/90, assists/90, availability and discipline are each converted to a percentile among "
-        "players of the same sub-position, then combined with your weights.\n"
+        "- **Score**: goals/90, assists/90, availability and discipline are each converted to a percentile against "
+        "all players with 900+ minutes in the same season and sub-position (all leagues), then combined with your weights.\n"
         "- **Model value**: a regression on market value at the end of each season (age, league, sub-position, "
         "output, minutes and the average value of the player's club mates). Predictions are out-of-sample.\n"
         "- **Limits**: no tackles, passing or xG data; market value is Transfermarkt's estimate, not a transfer fee; "
