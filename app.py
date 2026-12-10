@@ -46,6 +46,8 @@ sub_positions = st.sidebar.multiselect("Sub-position", sub_options, default=sub_
 
 min_minutes = st.sidebar.slider("Minimum minutes played", 0, 3400, 900, step=100)
 age_min, age_max = st.sidebar.slider("Age", 16, 42, (17, 35))
+budget = st.sidebar.slider("Maximum market value (EUR m)", 1, 200, 200,
+                           help="Set below 200 to see only players you could afford. Players without a market value are hidden.")
 
 st.sidebar.header("Score weights")
 st.sidebar.caption("Each metric is ranked against all players with 900+ minutes in the same season and sub-position, then combined with these weights.")
@@ -79,6 +81,11 @@ scored = scored.assign(
     fair_value_m=scored["pred_value"] / 1e6,
     label=scored["name"] + " (" + scored["club"] + ")",
 )
+if budget < 200:
+    scored = scored[scored["value_m"] <= budget]
+    if scored.empty:
+        st.warning("No players at or under that market value. Raise the budget or loosen the other filters.")
+        st.stop()
 
 # ---------------------------------------------------------------- header
 st.title("Football Player Performance & Scouting Dashboard")
