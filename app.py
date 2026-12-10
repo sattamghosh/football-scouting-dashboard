@@ -26,7 +26,7 @@ con = get_db()
 
 # ---------------------------------------------------------------- sidebar
 st.sidebar.header("Filters")
-seasons = sorted(players["season"].unique(), reverse=True)
+seasons = sorted(players["season"].unique().tolist(), reverse=True)
 season_labels = players.drop_duplicates("season").set_index("season")["season_label"].to_dict()
 season = st.sidebar.selectbox("Season", seasons, format_func=lambda s: season_labels[s])
 
